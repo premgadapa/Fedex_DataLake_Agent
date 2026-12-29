@@ -1,7 +1,6 @@
 from pydantic import BaseModel
-from typing import List
+from langchain_core.messages import AnyMessage
 
 
 class WebberAgent_Schema(BaseModel):
-    messages: List[str]
-    result: str
+    messages: list[AnyMessage]
