@@ -5,6 +5,7 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
+    "boto3>=1.45.10",
     "dotenv>=0.9.9",
     "ipython>=9.19.1",
     "langchain>=1.7.1",
