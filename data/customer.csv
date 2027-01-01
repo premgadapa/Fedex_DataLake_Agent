@@ -1,0 +1,9 @@
+customer_id, customer_name, city, sales_amount
+1,Rahul,London,500
+2,John,Manchester,700
+3,Sarah,Birmingham,NA
+4,Rahul,London,500
+5,David,Leeds,900
+6,Anita,London,600
+7,Peter,Manchester,400
+8,Roshan,NewCastle,350
