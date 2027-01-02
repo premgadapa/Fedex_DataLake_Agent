@@ -129,7 +129,7 @@ class AWSDataLake(DatalakeStorage):
 
     def upload_file(self, local_path: str, bucket: str, destination_path: str, overwrite: bool = False) -> None:
         
-        # resolve teh full local path by combining the root path with the provided relative path 
+        # Resolve teh full local path by combining the root path with the provided relative local path 
         source = self.root_path / local_path
 
         if not source.is_file():
@@ -150,44 +150,145 @@ class AWSDataLake(DatalakeStorage):
             raise RuntimeError(f"Failed to upload '{source}' to 's3://{bucket}/{destination_path}'")
 
     def download_file(self, bucket: str, source_path: str, local_path: str) -> None:
-        pass
+        
+        source_path = self._normalize_key(source_path)
 
-    def copy_file(
-        self, source_bucket: str, source_path: str,
-        destination_bucket: str, destination_path: str,
-        overwrite: bool = False) -> None:
-        pass
+        # Resolve teh full local path by combining the root path with the provided relative local path
+        local_path = self.root_path / local_path
 
-    def move_file(
-        self, source_bucket: str, source_path: str,
-        destination_bucket: str, destination_path: str,
-        overwrite: bool = False) -> None:
-        pass
+        try:
+            self.s3_client.download_file(
+                Bucket=bucket,
+                Key=source_path,
+                Filename=str(local_path)
+            )
+            return f"Downloaded 's3://{bucket}/{source_path}' to '{local_path}' successfully."
+        
+        except self.s3_client.exceptions.ClientError as e:
+            raise RuntimeError(f"Failed to download 's3://{bucket}/{source_path}' to '{local_path}': {e}")
 
+
+    def copy_file(self, source_bucket: str, source_path: str,
+                  destination_bucket: str, destination_path: str, overwrite: bool = False) -> None:
+        
+        source_path = self._normalize_key(source_path)
+        destination_path = self._normalize_key(destination_path)
+        self._ensure_destination_available(destination_bucket, destination_path, overwrite)
+
+        try:
+            copy_source = {
+                'Bucket': source_bucket,
+                'Key': source_path
+            }
+            self.s3_client.copy(
+                CopySource=copy_source,
+                Bucket=destination_bucket,
+                Key=destination_path
+            )
+            return f"File copied successfully to s3://{destination_bucket}/{destination_path}"
+
+        except Exception as e:
+            return f"Failed to copy file to s3//{destination_bucket}/{destination_path}. Error: {e}"
+
+
+    def move_file(self, source_bucket: str, source_path: str, 
+                  destination_bucket: str, destination_path: str, overwrite: bool = False) -> None:
+        
+        source_path = self._normalize_key(source_path)
+        destination_path = self._normalize_key(destination_path)
+        self._ensure_destination_available(destination_bucket, destination_path, overwrite)
+
+        try:
+            copy_source ={
+                'Bucket': source_bucket,
+                'Key': source_path
+            }
+            self.s3_client.copy(
+                CopySource=copy_source,
+                Bucket=destination_bucket,
+                Key=destination_path
+            )
+            self.s3_client.delete_object(
+                Bucket=source_bucket,
+                Key=source_path
+            )
+            return f"File moved successfully to s3://{destination_bucket}/{destination_path}"
+        except Exception as e:
+            return f"Failed to move file to s3://{destination_bucket}/{destination_path}. Error: {e}"
+
+        
     def delete_file(self, bucket: str, path: str) -> None:
-        pass
+        path = self._normalize_key(path)
+        try:
+            self.s3_client.delete_object(
+                Bucket=bucket, 
+                Key=path
+                )
+            return f"File 's3://{bucket}/{path}' deleted successfully."
+        except Exception as e:
+            return f"Failed to delete file 's3://{bucket}/{path}'. Error: {e}"
 
-    def list_files(
-        self, bucket: str, path: str = "",
-        recursive: bool = True) -> list[dict[str, Any]] :
-        pass
+
+    def list_files(self, bucket: str, path: str = "", 
+                   recursive: bool = True) -> list[dict[str, Any]] :
+        
+        # Normalize the path to ensure it is is in the correct format for s3 operations.
+        path = self._normalize_key(path)
+        try:
+            paginator = self.s3_client.get_paginator('list_objects_v2')
+            result = []
+            for page in paginator.paginate(Bucket=bucket, Prefix=path):
+                for obj in page.get('Contents', []):
+                    result.append(obj)
+            return result
+        except Exception as e:
+            return f"Falied to list the files in s3://{bucket}/{path}. Error {e}"
+         
 
     def create_directory(self, bucket: str, path: str) -> None:
-        pass
+        
+        # Adding a trailing slash to the path to ensure it is treated as a directory in S3.
+        path = path.rstrip('/') + '/'
 
-    def get_file_metadata(
-        self, bucket: str, path: str) -> dict[str, Any]:
-        pass
+        path = self._normalize_key(path)
+        try:
+            self.s3_client.put_object(
+                Bucket=bucket,
+                Key=path
+            )
+            return f"Directory created successfully at s3://{bucket}/{path}"
+        except Exception as e:
+            return f"Failed to create Directory at s3://{bucket}/{path}. Error: {e}"
+        
 
-    def file_exists(
-        self, bucket: str, path: str) -> bool: 
-        pass
+    def get_file_metadata(self, bucket: str, path: str) -> dict[str, Any]:
+
+        path = self._normalize_key(path)
+        try:
+            response = self.s3_client.head_object(
+                Bucket=bucket,
+                Key=path
+            )
+            return response
+        except Exception as e:
+            return f"Failed to get metadata for s3://{bucket}/{path}. Error as {e}"
+
+    def file_exists(self, bucket: str, path: str) -> bool: 
+        return self._file_exists(bucket, path)
 
     def create_bucket(self, name: str) -> None:
-        pass
+        try:
+            self.s3_client.create_bucket(Bucket=name)
+            return f"Bucket '{name}' created successfully."
+        except Exception as e:
+            return f"Failed to create the bucket '{name}'. Error: {e}"
 
     def list_buckets(self) -> list[str]:
-        pass
+        try:
+            response = self.s3_client.list_buckets()
+            return [bucket['Name'] for bucket in response.get('Buckets', [])]
+        except Exception as e:
+            return f"Failed to list buckets. Error: {e}"
 
     def printme(self):
         print("AwsDataLake instance with root path: ", self.root_path)
@@ -205,9 +306,50 @@ if __name__ == "__main__":
         region=region_name)
     
     obj.printme()
-    obj.upload_file(
-        local_path = "data/customer.csv",
-        bucket = "datalakeagentbucket",
-        destination_path = "customers.csv",
-        overwrite = True 
-    )
+
+    # Upload File Example
+    # obj.upload_file(
+    #     local_path = "data/customer.csv",
+    #     bucket = "datalakeagentbucket",
+    #     destination_path = "customers.csv",
+    #     overwrite = True 
+    # )
+
+    # Download Fle Example
+    # obj.download_file(
+    #     bucket="datalakeagentbucket",
+    #     source_path="customers.csv", 
+    #     local_path="data/downloads/customers.csv"
+    # )
+
+    # Create Directory Example
+    # obj.create_directory(
+    #     bucket="datalakeagentbucket",
+    #     path="new_directory/"
+    # )
+
+    # Copy File example
+    # obj.copy_file(
+    #     source_bucket="datalakeagentbucket",
+    #     source_path="customers.csv",
+    #     destination_bucket="datalakeagentbucket",
+    #     destination_path="new_directory/customers_copy.csv"
+    # )
+
+    # Create Directory Example
+    # obj.create_directory(
+    #     bucket="datalakeagentbucket",
+    #     path="another_directory/"
+    #     )
+
+    # # Moving File Example
+    # obj.move_file(
+    #     source_bucket="datalakeagentbucket",
+    #     source_path="new_directory/customers_copy.csv",
+    #     destination_bucket="datalakeagentbucket",
+    #     destination_path="another_directory/customers.csv"
+    # )
+
+    # List Files Example
+    result = obj.list_files(bucket="datalakeagentbucket", path="another_directory/")
+    print("Files in another_directory/': ", result)
